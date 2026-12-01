@@ -2,6 +2,7 @@ import AppKit
 import CommonCrypto
 import Darwin
 import Foundation
+import JavaScriptCore
 import LocalAuthentication
 import Security
 import SQLite3
@@ -17,6 +18,13 @@ private func openAICreditSnapshot(_ body: Any, now: Int = Int(Date().timeInterva
     for grant in grants {
         guard let id = grant["id"] as? String else { return nil }
         guard id.hasPrefix("chatgpt_api_credits_promo_") else { continue }
+        // The billing table can retain an inactive, exhausted promotion with no expiry.
+        // Such a row has no remaining credit and no current monthly window.
+        if grant["expires_at"] == nil || grant["expires_at"] is NSNull,
+           let initial = grant["grant_amount"] as? NSNumber, let used = grant["used_amount"] as? NSNumber,
+           CFGetTypeID(initial) != CFBooleanGetTypeID(), CFGetTypeID(used) != CFBooleanGetTypeID(),
+           initial.doubleValue.isFinite, (0...1e12).contains(initial.doubleValue),
+           used.doubleValue == initial.doubleValue { continue }
         var entry: [String: Any] = [:]
         for field in ["grant_amount", "used_amount", "effective_at", "expires_at"] {
             let maximum = field.hasSuffix("_at") ? Double(UInt32.max) : 1e12
@@ -35,7 +43,7 @@ private func openAICreditSnapshot(_ body: Any, now: Int = Int(Date().timeInterva
     return ["updated_at": now, "organization_id": organization, "grants": filtered]
 }
 
-private final class OpenAICreditsWindow: NSWindowController, WKScriptMessageHandler {
+private enum OpenAICreditsCapture {
     // shortcut: observe Platform's private billing response until OpenAI offers a public grants API.
     static let captureScript = #"""
     (() => {
@@ -44,16 +52,19 @@ private final class OpenAICreditsWindow: NSWindowController, WKScriptMessageHand
       window.fetch = function(input, init) {
         const pending = originalFetch.apply(this, arguments);
         pending.then(response => {
+          if (!/^\/settings\/organization\/billing\/credit-grants\/?$/.test(location.pathname)) return;
           const url = new URL(input instanceof Request ? input.url : input, location.href);
           const method = init?.method || (input instanceof Request ? input.method : "GET");
           if (method.toUpperCase() !== "GET" || url.href !== "https://api.openai.com/v1/dashboard/billing/credit_grants" || response.status !== 200) return;
           const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-          const organization_id = headers.get("OpenAI-Organization");
+          const organization_id = headers.get("OpenAI-Organization") || response.headers.get("OpenAI-Organization");
           response.clone().text().then(text => {
             if (new TextEncoder().encode(text).byteLength > 1048576) return;
             const body = JSON.parse(text);
             if (!Array.isArray(body.grants?.data) || body.grants.data.length > 1000) return;
-            const grants = body.grants.data.map(grant => Object.fromEntries(
+            const inactive = grant => ["inactive", "voided", "revoked"].includes(grant.status)
+              || (Number.isFinite(grant.voided_at) && grant.voided_at > 0 && grant.voided_at <= Date.now() / 1000);
+            const grants = body.grants.data.filter(grant => !inactive(grant)).map(grant => Object.fromEntries(
               ["id", "grant_amount", "used_amount", "effective_at", "expires_at", "is_scheduled", "is_held_for_prepaid_transition"].map(key => [key, grant[key]])));
             window.webkit.messageHandlers.openAICredits.postMessage({organization_id, grants});
           }).catch(() => {});
@@ -62,41 +73,6 @@ private final class OpenAICreditsWindow: NSWindowController, WKScriptMessageHand
       };
     })();
     """#
-    private let webView: WKWebView
-    private let receive: ([String: Any]) -> Bool
-
-    init(receive: @escaping ([String: Any]) -> Bool) {
-        self.receive = receive
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
-        configuration.userContentController.addUserScript(WKUserScript(source: Self.captureScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView = WKWebView(frame: .zero, configuration: configuration)
-        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 740),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        panel.title = "Crédits API — Connectez OpenAI Platform et sélectionnez l’organisation liée"
-        panel.isReleasedWhenClosed = false
-        panel.contentView = webView
-        panel.center()
-        super.init(window: panel)
-        configuration.userContentController.add(self, name: "openAICredits")
-        webView.load(URLRequest(url: URL(string: "https://platform.openai.com/settings/organization/billing/credit-grants")!))
-    }
-    required init?(coder: NSCoder) { nil }
-
-    func refresh() {
-        guard !webView.isLoading else { return }
-        if window?.isVisible == true, webView.url?.path != "/settings/organization/billing/credit-grants" { return }
-        webView.load(URLRequest(url: URL(string: "https://platform.openai.com/settings/organization/billing/credit-grants")!))
-    }
-
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        let origin = message.frameInfo.securityOrigin
-        guard message.frameInfo.isMainFrame, origin.protocol == "https", origin.host == "platform.openai.com",
-              let value = openAICreditSnapshot(message.body) else { return }
-        window?.title = receive(value)
-            ? "Crédits API — Solde synchronisé avec Quota Display"
-            : "Crédits API — Échec de l’enregistrement du solde"
-    }
 }
 
 private final class DesignerWindow: NSWindowController, WKNavigationDelegate {
@@ -156,8 +132,10 @@ private final class DesignerWindow: NSWindowController, WKNavigationDelegate {
 }
 
 private func consoleCreditSnapshot(_ body: Any, now: Int = Int(Date().timeIntervalSince1970)) -> [String: Any]? {
-    guard let body = body as? [String: Any],
-          let organization = body["organization_id"] as? String, UUID(uuidString: organization) != nil,
+    guard let body = body as? [String: Any] else { return nil }
+    let rendered = body["source"] as? String == "billing_page"
+    let organization = (body["organization_id"] as? String).flatMap { UUID(uuidString: $0) }
+    guard rendered || organization != nil,
           let source = body["credits"] as? [String: Any], source["currency"] as? String == "USD",
           let purchased = source["amount_without_scoped_credits"] as? NSNumber,
           CFGetTypeID(purchased) != CFBooleanGetTypeID(), purchased.doubleValue.isFinite,
@@ -171,14 +149,20 @@ private func consoleCreditSnapshot(_ body: Any, now: Int = Int(Date().timeInterv
               let granted = tranche["granted_amount_minor_units"] as? NSNumber,
               [remaining, granted].allSatisfy({ CFGetTypeID($0) != CFBooleanGetTypeID()
                   && $0.doubleValue.isFinite && $0.doubleValue >= 0 && $0.doubleValue <= 1e14
-                  && $0.doubleValue.rounded() == $0.doubleValue }), remaining.doubleValue <= granted.doubleValue,
-              let expiry = tranche["expires_at"] as? String, epoch(fromISO8601: expiry) != nil else { return nil }
-        filtered.append(["currency": "USD", "remaining_amount_minor_units": remaining,
-                         "granted_amount_minor_units": granted, "expires_at": expiry,
-                         "program_id": tranche["program_id"] as? String == "subscription_api_credit" ? "subscription_api_credit" : "other"])
+                  && $0.doubleValue.rounded() == $0.doubleValue }), remaining.doubleValue <= granted.doubleValue else { return nil }
+        let expiry = tranche["expires_at"] as? String
+        guard expiry.flatMap({ epoch(fromISO8601: $0) }) != nil || (rendered && expiry == nil) else { return nil }
+        var row: [String: Any] = ["currency": "USD", "remaining_amount_minor_units": remaining,
+                                  "granted_amount_minor_units": granted, "program_id": tranche["program_id"] as? String == "subscription_api_credit" ? "subscription_api_credit" : "other"]
+        row["expires_at"] = expiry
+        if rendered, let day = tranche["expires_on"] as? String,
+           day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil { row["expires_on"] = day }
+        filtered.append(row)
     }
-    return ["updated_at": now, "organization_id": organization.lowercased(), "currency": "USD",
-            "amount_without_scoped_credits": purchased, "promo_tranches": filtered]
+    var result: [String: Any] = ["updated_at": now, "currency": "USD", "amount_without_scoped_credits": purchased, "promo_tranches": filtered]
+    result["organization_id"] = organization?.uuidString.lowercased()
+    if rendered { result["source"] = "billing_page" }
+    return result
 }
 
 private final class QuotaDiagnostics {
@@ -569,24 +553,39 @@ private func isChromeCookieURL(_ url: URL) -> Bool {
     return Array(parts.dropFirst()) == ["Cookies"] || Array(parts.dropFirst()) == ["Network", "Cookies"]
 }
 
-private func loadChromeConsoleSession(allowPrompt: Bool) throws -> (organization: String, cookie: String) {
-    guard let encoded = try? String(contentsOf: chromeConsoleBookmarkURL, encoding: .utf8),
+private func loadChromeQuotaCookies(provider: String, bookmarkURL: URL, allowPrompt: Bool) throws -> String {
+    guard provider == "grok",
+          let encoded = try? String(contentsOf: bookmarkURL, encoding: .utf8),
           let bookmark = Data(base64Encoded: encoded.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw ClaudeDesktopError.unavailable }
     var stale = false
     let url = try URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
     guard !stale, isChromeCookieURL(url) else { throw ClaudeDesktopError.unavailable }
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    let urls = [url]
-    let password = try safeStorageKey(service: "Chrome Safe Storage", account: "Chrome", allowPrompt: allowPrompt)
-    let key = try claudeDesktopKey(from: password)
-    let hosts = ["platform.claude.com", ".platform.claude.com", ".claude.com"]
-    guard let organization = chromiumCookie("lastActiveOrg", key: key, urls: urls, hosts: hosts)?.lowercased(),
-          UUID(uuidString: organization) != nil,
-          let cookie = chromiumCookie("sessionKey", key: key, urls: urls, hosts: hosts),
-          !cookie.isEmpty, cookie.utf8.count <= 8192,
-          cookie.utf8.allSatisfy({ $0 > 32 && $0 < 127 && $0 != 59 }) else { throw ClaudeDesktopError.noAccount }
-    return (organization, cookie)
+    let key = try claudeDesktopKey(from: safeStorageKey(service: "Chrome Safe Storage", account: "Chrome", allowPrompt: allowPrompt))
+    let names = ["sso", "sso-rw", "cf_clearance"]
+    let hosts = ["grok.com", ".grok.com"]
+    var cookies: [String: String] = [:]
+    for name in names {
+        if let value = chromiumCookie(name, key: key, urls: [url], hosts: hosts), value.utf8.count <= 16384,
+           value.utf8.allSatisfy({ $0 > 32 && $0 < 127 && $0 != 59 }) { cookies[name] = value }
+    }
+    guard cookies["sso"] != nil else { throw ClaudeDesktopError.noAccount }
+    return names.compactMap { name in cookies[name].map { "\(name)=\($0)" } }.joined(separator: "; ")
+}
+
+private func webQuotaScript() throws -> String {
+    let source = Bundle.main.url(forResource: "web-providers", withExtension: "js")
+        ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("chrome-extension/web-providers.js")
+    return try String(contentsOf: source, encoding: .utf8).replacingOccurrences(of: "export ", with: "")
+}
+
+private func parseWebQuota(_ function: String, arguments: [Any]) throws -> [String: Any] {
+    guard ["parseGeminiUsage", "parseGrokUsage"].contains(function), let context = JSContext() else { throw ClaudeDesktopError.invalidData }
+    context.evaluateScript(try webQuotaScript())
+    guard context.exception == nil, let result = context.objectForKeyedSubscript(function)?.call(withArguments: arguments)?.toDictionary() as? [String: Any],
+          context.exception == nil else { throw ClaudeDesktopError.invalidData }
+    return result
 }
 
 private func decodedClaudeDesktopCache(_ value: Any?, key: Data) -> [String: Any]? {
@@ -792,6 +791,7 @@ private struct ProviderQuotas {
     var authenticationRequired = false
     var credits: [String: Any]? = nil
     var apiCredits: [String: Any]? = nil
+    var limits: [[String: Any]] = []
 }
 
 private func creditLines(_ provider: ProviderQuotas?, codex: Bool) -> [String] {
@@ -825,6 +825,8 @@ private func creditLines(_ provider: ProviderQuotas?, codex: Bool) -> [String] {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "dd/MM"
         monthly += " - exp. \(formatter.string(from: Date(timeIntervalSince1970: Double(expiry))))"
+    } else if let day = credits?["expires_on"] as? String, day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+        monthly += " - exp. " + day.suffix(2) + "/" + day.dropFirst(5).prefix(2)
     }
     return [purchased, monthly]
 }
@@ -1060,6 +1062,8 @@ private struct QuotaSnapshot {
     let displayCodex: Bool?
     let displayClaude: Bool?
     let sleep: DisplaySleep?
+    var gemini: ProviderQuotas? = nil
+    var grok: ProviderQuotas? = nil
 }
 
 private func shellQuoted(_ value: String) -> String {
@@ -1177,7 +1181,8 @@ private func providerQuotas(_ value: Any?) -> ProviderQuotas? {
             .compactMap { $0["expires_at"] as? Int }.filter { $0 > 0 }.sorted(),
         authenticationRequired: value["error_reason"] as? String == "authentication_required",
         credits: value["credits"] as? [String: Any],
-        apiCredits: value["api_credits"] as? [String: Any]
+        apiCredits: value["api_credits"] as? [String: Any],
+        limits: Array((value["limits"] as? [[String: Any]] ?? []).prefix(4))
     )
 }
 
@@ -1198,7 +1203,8 @@ private func quotaSnapshot(from data: Data) -> QuotaSnapshot? {
         apiAddress: api?["address"] as? String ?? "port 8788",
         displayCodex: display?["codex"] as? Bool,
         displayClaude: display?["claude"] as? Bool,
-        sleep: DisplaySleep.read(display?["sleep"])
+        sleep: DisplaySleep.read(display?["sleep"]),
+        gemini: providerQuotas(providers["gemini"]), grok: providerQuotas(providers["grok"])
     )
 }
 
@@ -1620,6 +1626,8 @@ private final class QuotaDashboardView: NSView {
     let refreshButton = NSButton()
     let bankedResetsButton = NSButton()
     let claudeResetsButton = NSButton()
+    let quotaPageButton = NSButton()
+    private(set) var quotaPage = 0
     private let bankedResetsScroll = NSScrollView()
     private let bankedResetsText = NSTextField(labelWithString: "")
     private(set) var bankedResetProvider: String? = nil
@@ -1696,6 +1704,12 @@ private final class QuotaDashboardView: NSView {
         addSubview(bankedResetsScroll)
         addSubview(bankedResetsButton)
         addSubview(claudeResetsButton)
+        quotaPageButton.frame = NSRect(x: 20, y: 181, width: 72, height: 26)
+        quotaPageButton.isBordered = false
+        quotaPageButton.contentTintColor = textColor
+        quotaPageButton.target = self
+        quotaPageButton.action = #selector(changeQuotaPage)
+        addSubview(quotaPageButton)
         updateBankedResets()
     }
 
@@ -1716,14 +1730,24 @@ private final class QuotaDashboardView: NSView {
         setAccessibilityValue(accessibilitySummary)
     }
 
+    @objc private func changeQuotaPage() {
+        quotaPage = 1 - quotaPage
+        bankedResetProvider = nil
+        updateBankedResets()
+        needsDisplay = true
+        setAccessibilityValue(accessibilitySummary)
+    }
+
     private func updateBankedResets() {
+        quotaPageButton.title = quotaPage == 0 ? "1 / 2  ›" : "‹  2 / 2"
+        quotaPageButton.setAccessibilityLabel(quotaPage == 0 ? "Afficher Gemini et Grok" : "Afficher Codex et Claude")
         let screen = bounds.insetBy(dx: 8, dy: 6)
         let panels = dashboardPanelRects(in: screen, showCodex: showCodex, showClaude: showClaude)
         if bankedResetProvider == "codex" && panels.codex == nil || bankedResetProvider == "claude" && panels.claude == nil {
             bankedResetProvider = nil
         }
         let full = dashboardPanelRects(in: screen, showCodex: true, showClaude: false).codex!
-        bankedResetsButton.isHidden = !showingBankedResets && panels.codex == nil
+        bankedResetsButton.isHidden = quotaPage == 1 || (!showingBankedResets && panels.codex == nil)
         bankedResetsButton.frame = showingBankedResets ? bounds : panels.codex ?? .zero
         let label = showingBankedResets ? "Cliquer n’importe où pour revenir aux quotas" : "Codex : voir les dates d’expiration des resets en banque"
         bankedResetsButton.toolTip = label + "\n" + creditLines(snapshot?.codex, codex: true).joined(separator: "\n")
@@ -1732,7 +1756,7 @@ private final class QuotaDashboardView: NSView {
             + (snapshot?.codex.apiCredits?["status"] as? String == "stale" ? "\nCrédits non actualisés : reconnectez OpenAI Platform sur le Mac source." : "")
         bankedResetsButton.setAccessibilityLabel(bankedResetsButton.toolTip)
         bankedResetsButton.keyEquivalent = showingBankedResets ? "\u{1b}" : ""
-        claudeResetsButton.isHidden = showingBankedResets || panels.claude == nil
+        claudeResetsButton.isHidden = quotaPage == 1 || showingBankedResets || panels.claude == nil
         claudeResetsButton.frame = panels.claude ?? .zero
         claudeResetsButton.toolTip = "Claude : voir les dates d’expiration des resets en banque\n" + creditLines(snapshot?.claude, codex: false).joined(separator: "\n")
             + "\nCrédits API mensuels : montant utilisé / accordé; expiration en UTC."
@@ -1772,6 +1796,9 @@ private final class QuotaDashboardView: NSView {
 
     private var accessibilitySummary: String {
         guard let snapshot else { return "Chargement des quotas" }
+        if quotaPage == 1 {
+            return "Page 2 sur 2. Gemini, forfait \(snapshot.gemini?.plan ?? "inconnu"), 5 heures \(snapshot.gemini.map { remainingText($0.fiveHour) } ?? "—"), semaine \(snapshot.gemini.map { remainingText($0.weekly) } ?? "—"). Grok, forfait \(snapshot.grok?.plan ?? "inconnu"). " + (snapshot.grok?.limits ?? []).map { "\($0["label"] as? String ?? "Quota") : \($0["remaining"] as? Int ?? 0) sur \($0["total"] as? Int ?? 0) restants." }.joined(separator: " ")
+        }
         var parts: [String] = []
         if showingBankedResets {
             parts.append("\(bankedResetProvider == "claude" ? "Claude" : "Codex"), \(resetProviderQuotas?.bankedResets.map(String.init) ?? "—") resets en banque. " + bankedResetRows(resetProviderQuotas).joined(separator: ". "))
@@ -1808,8 +1835,16 @@ private final class QuotaDashboardView: NSView {
             bankedResets: nil,
             bankedResetExpirations: []
         )
-        let panels = dashboardPanelRects(in: screen, showCodex: showingBankedResets || showCodex, showClaude: !showingBankedResets && showClaude)
-        if showingBankedResets, let rect = panels.codex {
+        let panels = dashboardPanelRects(in: screen, showCodex: quotaPage == 1 || showingBankedResets || showCodex, showClaude: quotaPage == 1 || (!showingBankedResets && showClaude))
+        if quotaPage == 1 {
+            for (title, provider, rect, accent, panelColor) in [
+                ("GEMINI", snapshot?.gemini, panels.codex!, NSColor(srgbRed: 167/255, green: 139/255, blue: 250/255, alpha: 1), NSColor(srgbRed: 28/255, green: 22/255, blue: 49/255, alpha: 1)),
+                ("GROK", snapshot?.grok, panels.claude!, NSColor(srgbRed: 209/255, green: 213/255, blue: 219/255, alpha: 1), NSColor(srgbRed: 25/255, green: 33/255, blue: 44/255, alpha: 1))
+            ] {
+                drawProviderCard(title: title, provider: provider ?? empty, rect: rect, panelColor: panelColor,
+                                 accent: accent, codex: false, compactLabel: "", compactWindow: nil, compactCount: nil)
+            }
+        } else if showingBankedResets, let rect = panels.codex {
             drawBankedResets(in: rect)
         } else if let rect = panels.codex {
             drawProviderCard(
@@ -1824,7 +1859,7 @@ private final class QuotaDashboardView: NSView {
                 compactCount: snapshot?.codex.bankedResets
             )
         }
-        if let rect = panels.claude {
+        if quotaPage == 0, let rect = panels.claude {
             drawProviderCard(
                 title: "CLAUDE",
                 provider: snapshot?.claude ?? empty,
@@ -1889,10 +1924,12 @@ private final class QuotaDashboardView: NSView {
             yRadius: 2
         ).fill()
 
-        miniScreenProviderIcon(codex: codex, frame: iconFrame, color: accent, background: screenColor).draw(
+        if title == "GEMINI" || title == "GROK" {
+            drawText(title == "GEMINI" ? "✦" : "𝕏", in: NSRect(x: rect.minX + 8, y: rect.minY + 5, width: 28, height: 28), font: .systemFont(ofSize: 25), color: accent, alignment: .center)
+        } else { miniScreenProviderIcon(codex: codex, frame: iconFrame, color: accent, background: screenColor).draw(
             in: NSRect(x: rect.minX + 6, y: rect.minY + 8, width: 32, height: 26),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-        )
+        ) }
         drawMiniScreenText(
             title,
             in: NSRect(x: rect.minX + 44, y: rect.minY + 12, width: CGFloat(title.count * 12), height: 14),
@@ -1917,6 +1954,18 @@ private final class QuotaDashboardView: NSView {
         statusColor(provider.status).setFill()
         NSBezierPath(ovalIn: NSRect(x: rect.maxX - 17, y: rect.minY + 17, width: 7, height: 7)).fill()
 
+        if title == "GROK" {
+            for (index, limit) in provider.limits.enumerated() {
+                let y = rect.minY + 39 + CGFloat(index * 27)
+                let hours = (limit["duration_seconds"] as? Int ?? 0) / 3600
+                drawText("\(limit["label"] as? String ?? "—") · \(hours) h", in: NSRect(x: rect.minX + 10, y: y, width: 148, height: 12), font: .systemFont(ofSize: 9, weight: .bold), color: mutedColor)
+                drawText("\(limit["remaining"] as? Int ?? 0) / \(limit["total"] as? Int ?? 0) restants", in: NSRect(x: rect.minX + 152, y: y, width: rect.width - 162, height: 12), font: .monospacedDigitSystemFont(ofSize: 9, weight: .medium), color: accent, alignment: .right)
+                drawBar(in: NSRect(x: rect.minX + 10, y: y + 15, width: rect.width - 20, height: 5), percent: quotaWindow(limit).remainingPercent, accent: accent)
+            }
+            if provider.limits.isEmpty { drawText("Connecter Grok dans les paramètres", in: NSRect(x: rect.minX + 10, y: rect.minY + 75, width: rect.width - 20, height: 20), font: .systemFont(ofSize: 12), color: mutedColor, alignment: .center) }
+            return
+        }
+
         let cells = dashboardQuotaRects(in: rect, fiveHour: provider.fiveHour)
         if let fiveHourRect = cells.fiveHour {
             drawQuotaCell(
@@ -1936,6 +1985,10 @@ private final class QuotaDashboardView: NSView {
             durationSeconds: 7 * 86_400,
             segmentCount: 7
         )
+        if title == "GEMINI" {
+            drawText("GEMINI · UTILISATION DE L’ABONNEMENT", in: NSRect(x: rect.minX + 10, y: rect.minY + 131, width: rect.width - 20, height: 12), font: .systemFont(ofSize: 9), color: accent)
+            return
+        }
         if let compactWindow {
             var quotaRect = rect
             quotaRect.size.width -= 100
@@ -2201,10 +2254,11 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     private var quotaRequestID: UUID?
     private var quotaRetry: DispatchWorkItem?
     private var refreshingClaudeDesktop = false
-    private var refreshingClaudeConsoleCredits = false
-    private var openAICreditsWindow: OpenAICreditsWindow?
+    private var webReaders = [WebQuotaSite: WebQuotaWindow]()
+    private var webQuotaRefreshes = [String: UUID]()
+    private var lastGeminiRead: (at: Date, detail: String)?
     private let openAIPlatformItem = NSMenuItem(title: "Connecter OpenAI Platform…", action: nil, keyEquivalent: "")
-    private let claudeConsoleItem = NSMenuItem(title: "Autoriser Claude Console via Chrome…", action: nil, keyEquivalent: "")
+    private let claudeConsoleItem = NSMenuItem(title: "Connecter Claude Console…", action: nil, keyEquivalent: "")
     private var claudeDesktopCredential: ClaudeDesktopCredential?
     private var autoPrompted = Set<String>()
     private var persistentPanel: NSPanel?
@@ -2329,6 +2383,7 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
         refreshClaudeDesktopIfAuthorized()
         refreshClaudeConsoleCredits()
         refreshOpenAICredits()
+        refreshWebQuotas()
         loadAutoLaunchState()
         loadQuotas()
         let iconTimer = Timer(timeInterval: 0.9, target: self, selector: #selector(animateProviderIcons), userInfo: nil, repeats: true)
@@ -2344,6 +2399,7 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
                 self?.refreshClaudeDesktopIfAuthorized()
                 self?.refreshClaudeConsoleCredits()
                 self?.refreshOpenAICredits()
+                self?.refreshWebQuotas()
             }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -2458,6 +2514,9 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
         openAIPlatformItem.action = #selector(connectOpenAIPlatform)
         openAIPlatformItem.toolTip = "Connectez l’organisation API liée à votre abonnement. Les montants et dates des crédits mensuels sont partagés avec vos clients."
         connections.addItem(openAIPlatformItem)
+        let removeOpenAI = NSMenuItem(title: "Déconnecter OpenAI Platform", action: #selector(disconnectOpenAI), keyEquivalent: "")
+        removeOpenAI.target = self
+        connections.addItem(removeOpenAI)
         connections.addItem(.separator())
         connections.addItem(claudeStatus)
         claudeActionItem.target = self
@@ -2465,8 +2524,28 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
         connections.addItem(claudeActionItem)
         claudeConsoleItem.target = self
         claudeConsoleItem.action = #selector(connectClaudeConsole)
-        claudeConsoleItem.toolTip = "Connectez Claude Console dans Chrome sur le Mac source, puis autorisez la lecture de ses soldes."
+        claudeConsoleItem.toolTip = "Connectez votre organisation dans la fenêtre du Companion pour actualiser les crédits API."
         connections.addItem(claudeConsoleItem)
+        let removeConsole = NSMenuItem(title: "Déconnecter Claude Console", action: #selector(disconnectConsole), keyEquivalent: "")
+        removeConsole.target = self
+        connections.addItem(removeConsole)
+        connections.addItem(.separator())
+        for provider in ["gemini", "grok"] {
+            let item = NSMenuItem(title: provider == "gemini" ? "Connecter Gemini…" : "Autoriser Grok via Chrome…", action: #selector(connectWebQuota(_:)), keyEquivalent: "")
+            item.representedObject = provider
+            item.target = self
+            connections.addItem(item)
+            if provider == "gemini" {
+                let status = NSMenuItem(title: "Dernière lecture Gemini…", action: #selector(showGeminiRead(_:)), keyEquivalent: "")
+                status.representedObject = provider
+                status.target = self
+                connections.addItem(status)
+            }
+            let disconnect = NSMenuItem(title: "Déconnecter \(provider.capitalized)", action: #selector(disconnectWebQuota(_:)), keyEquivalent: "")
+            disconnect.representedObject = provider
+            disconnect.target = self
+            connections.addItem(disconnect)
+        }
         connectionsItem.submenu = connections
         api.addItem(.separator())
         api.addItem(connectionsItem)
@@ -2952,6 +3031,11 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
             return
         }
 
+        if remote {
+            for (_, reader) in webReaders { reader.invalidate() }
+            webReaders.removeAll()
+            lastGeminiRead = nil
+        }
         quotaRequestID = nil
         bridgeOnline = false
         snapshot = nil
@@ -3395,6 +3479,7 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     @objc private func refreshQuotas() {
         refreshClaudeConsoleCredits()
         refreshOpenAICredits()
+        refreshWebQuotas()
         setRefreshAnimation(true)
         if !configuredBridgeSource.remote && claudeVisible && !claudeAuthenticationRequired && claudeDesktopAuthorized {
             refreshClaudeDesktop(allowPrompt: false) { [weak self] _, _ in
@@ -3416,128 +3501,295 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
         refreshOpenAICredits(show: true)
     }
 
-    private func refreshOpenAICredits(show: Bool = false) {
-        guard !configuredBridgeSource.remote else { return }
-        let cache = appSupportURL.appendingPathComponent("openai-api-credits.json")
-        guard show || FileManager.default.fileExists(atPath: cache.path) else { return }
-        if let reader = openAICreditsWindow {
-            reader.refresh()
-        } else {
-            openAICreditsWindow = OpenAICreditsWindow { [weak self] value in
-                guard let self, !self.configuredBridgeSource.remote else { return false }
-                do {
-                    try FileManager.default.createDirectory(at: self.appSupportURL, withIntermediateDirectories: true)
-                    let data = try JSONSerialization.data(withJSONObject: value)
-                    try self.writePrivate(String(decoding: data, as: UTF8.self), to: cache)
-                    self.loadQuotas()
-                    return true
-                } catch {
-                    QuotaDiagnostics.shared.capture("openai_api_credits", failure: QuotaDiagnostics.failure(error), remote: false)
-                    return false
-                }
-            }
+    private func refreshOpenAICredits(show: Bool = false) { refreshSite(.openAI, show: show) }
+
+    private func localWebQuotaProvider(_ sender: NSMenuItem) -> String? {
+        guard let provider = sender.representedObject as? String, ["gemini", "grok"].contains(provider) else { return nil }
+        let source = configuredBridgeSource
+        guard source.remote else { return provider }
+        guard let host = source.url.host else { return nil }
+        let alert = NSAlert()
+        alert.messageText = "Gérer \(provider.capitalized) sur le Mac source"
+        alert.informativeText = "Ce Mac reçoit les quotas de \(host). Sur ce Mac source, ouvrez Quota Display → Paramètres → API et connexions → Connexions pour gérer \(provider.capitalized)."
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Ouvrir le partage d’écran")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn {
+            var screenSharing = URLComponents()
+            screenSharing.scheme = "vnc"
+            screenSharing.host = host
+            if let url = screenSharing.url { NSWorkspace.shared.open(url) }
         }
-        if show {
-            NSApp.activate(ignoringOtherApps: true)
-            openAICreditsWindow?.showWindow(nil)
-            openAICreditsWindow?.window?.makeKeyAndOrderFront(nil)
+        return nil
+    }
+
+    @objc private func connectWebQuota(_ sender: NSMenuItem) {
+        guard let provider = localWebQuotaProvider(sender) else { return }
+        if provider == "gemini" { refreshSite(.gemini, show: true); return }
+        let panel = NSOpenPanel()
+        panel.title = "Autoriser \(provider.capitalized) via Chrome"
+        panel.message = "Connectez \(provider.capitalized) dans Chrome, puis sélectionnez le fichier Cookies de ce profil. Seuls les cookies de ce service sont lus en mémoire pour actualiser ses quotas. Aucun onglet ne doit rester ouvert."
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.showsHiddenFiles = true
+        let state = (try? Data(contentsOf: chromeConsoleDirectory.appendingPathComponent("Local State")))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let profile = state?["profile"] as? [String: Any]
+        panel.directoryURL = chromeConsoleDirectory.appendingPathComponent(chromeProfileName(profile?["last_used"]) ?? "Default")
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard isChromeCookieURL(url) else { showSourceError("Choisissez le fichier Cookies dans Default ou Profile N de Google/Chrome."); return }
+        do {
+            let bookmark = try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
+            try writePrivate(bookmark.base64EncodedString(), to: appSupportURL.appendingPathComponent("chrome-\(provider)-cookies.bookmark"))
+            try? FileManager.default.removeItem(at: appSupportURL.appendingPathComponent("\(provider)-quotas.json"))
+            refreshWebQuotas(showProvider: provider)
+        } catch { showSourceError("macOS n’a pas autorisé la lecture du fichier Cookies.") }
+    }
+
+    @objc private func showGeminiRead(_ sender: NSMenuItem) {
+        guard localWebQuotaProvider(sender) == "gemini" else { return }
+        let alert = NSAlert()
+        alert.messageText = "Dernière lecture Gemini sur ce Mac"
+        if let read = lastGeminiRead {
+            let time = DateFormatter.localizedString(from: read.at, dateStyle: .short, timeStyle: .medium)
+            alert.informativeText = "\(time)\n\(read.detail)"
+        } else if webReaders[.gemini] != nil {
+            alert.informativeText = "Lecture en cours."
+        } else {
+            alert.informativeText = "Aucune lecture terminée depuis le démarrage du Companion ou la dernière déconnexion."
+        }
+        alert.runModal()
+    }
+
+    @objc private func disconnectWebQuota(_ sender: NSMenuItem) {
+        guard let provider = localWebQuotaProvider(sender) else { return }
+        if provider == "gemini" { disconnectSite(.gemini); return }
+        webQuotaRefreshes.removeValue(forKey: provider)
+        for name in ["chrome-\(provider)-cookies.bookmark", "\(provider)-quotas.json"] {
+            try? FileManager.default.removeItem(at: appSupportURL.appendingPathComponent(name))
+        }
+        loadQuotas()
+    }
+
+    private func refreshWebQuotas(showProvider: String? = nil) {
+        guard !configuredBridgeSource.remote else { return }
+        if showProvider == nil { refreshSite(.gemini) }
+        let providers = ["grok"]
+        for provider in providers {
+            guard showProvider != nil || webQuotaRefreshes[provider] == nil else { continue }
+            let bookmark = appSupportURL.appendingPathComponent("chrome-\(provider)-cookies.bookmark")
+            let cache = appSupportURL.appendingPathComponent("\(provider)-quotas.json")
+            guard FileManager.default.fileExists(atPath: bookmark.path) else { continue }
+            let attempt = UUID()
+            webQuotaRefreshes[provider] = attempt
+            Task { @MainActor [weak self] in
+                guard let self, self.webQuotaRefreshes[provider] == attempt else { return }
+                defer {
+                    if self.webQuotaRefreshes[provider] == attempt { self.webQuotaRefreshes.removeValue(forKey: provider) }
+                }
+                @MainActor func canPublish() -> Bool {
+                    self.webQuotaRefreshes[provider] == attempt && !self.configuredBridgeSource.remote
+                        && FileManager.default.fileExists(atPath: bookmark.path)
+                }
+                var identity: String?
+                do {
+                    let cookie = try loadChromeQuotaCookies(provider: provider, bookmarkURL: bookmark, allowPrompt: showProvider == provider)
+                    identity = sha256(Data(cookie.utf8)).base64EncodedString()
+                    let origin = "https://grok.com"
+                    func read(_ path: String, body: [String: String]? = nil) async throws -> Data {
+                        var request = URLRequest(url: URL(string: origin + path)!, timeoutInterval: 12)
+                        request.cachePolicy = .reloadIgnoringLocalCacheData
+                        request.setValue(cookie, forHTTPHeaderField: "Cookie")
+                        if let body {
+                            request.httpMethod = "POST"
+                            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                        }
+                        let (data, response) = try await claudeResetSession.data(for: request)
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        guard status == 200 else { throw ClaudeDesktopError.http(status) }
+                        guard data.count <= 4_194_304 else { throw ClaudeDesktopError.invalidData }
+                        return data
+                    }
+                    var responses: [String: Any] = [:]
+                    for model in ["fast", "expert", "heavy", "auto"] {
+                        do { responses[model] = try JSONSerialization.jsonObject(with: await read("/rest/rate-limits", body: ["modelName": model])) }
+                        catch ClaudeDesktopError.http(let status) where [401, 403, 429].contains(status) { throw ClaudeDesktopError.http(status) }
+                        catch { continue }
+                    }
+                    var subscriptions: Any = NSNull()
+                    do { subscriptions = try JSONSerialization.jsonObject(with: await read("/rest/subscriptions")) }
+                    catch ClaudeDesktopError.http(let status) where [401, 403].contains(status) { throw ClaudeDesktopError.http(status) }
+                    catch { }
+                    var result = try parseWebQuota("parseGrokUsage", arguments: [responses, subscriptions])
+                    guard canPublish() else { return }
+                    result["identity"] = identity
+                    try self.writePrivate(String(decoding: JSONSerialization.data(withJSONObject: result), as: UTF8.self), to: cache)
+                } catch {
+                    guard canPublish() else { return }
+                    var old = (try? Data(contentsOf: cache)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+                    let authentication: Bool
+                    let message: String
+                    let service = provider.capitalized
+                    switch error {
+                    case ClaudeDesktopError.noAccount, ClaudeDesktopError.http(401), ClaudeDesktopError.http(403):
+                        authentication = true
+                        message = "Ouvrez \(service) dans le profil Chrome choisi et vérifiez que vous y êtes connecté."
+                    case ClaudeDesktopError.keychain(_):
+                        authentication = false
+                        message = "Le trousseau macOS a refusé l’accès à Chrome Safe Storage. Relancez l’autorisation dans Quota Display."
+                    case ClaudeDesktopError.http(let status):
+                        authentication = false
+                        message = "\(service) a répondu HTTP \(status) à la demande de quotas. Réessayez dans quelques minutes."
+                    default:
+                        authentication = false
+                        if identity == nil {
+                            message = "Quota Display n’a pas pu ouvrir le profil Chrome autorisé. Sélectionnez à nouveau le fichier du profil."
+                        } else if error is URLError {
+                            message = "Impossible de joindre \(service). Vérifiez la connexion du Mac source, puis actualisez les quotas."
+                        } else if case ClaudeDesktopError.invalidData = error {
+                            message = "Quota Display n’a pas pu lire les quotas dans la réponse de \(service). Vérifiez si les limites s’affichent sur le site dans Chrome."
+                        } else {
+                            message = "La lecture des quotas de \(service) a échoué. Réessayez depuis le Mac source."
+                        }
+                    }
+                    if authentication || identity != old["identity"] as? String { old = [:] }
+                    old["status"] = old["updated_at"] == nil ? "unavailable" : "stale"
+                    old["error_reason"] = authentication ? "authentication_required" : "unavailable"
+                    if let data = try? JSONSerialization.data(withJSONObject: old) { try? self.writePrivate(String(decoding: data, as: UTF8.self), to: cache) }
+                    if showProvider == provider {
+                        self.showSourceError(message, title: service)
+                    }
+                }
+                self.loadQuotas()
+            }
         }
     }
 
-    @objc private func connectClaudeConsole() {
-        let alert = NSAlert()
-        alert.messageText = "Autoriser Claude Console via Chrome"
-        alert.informativeText = "Connectez-vous à Claude Console dans votre profil Chrome actif et sélectionnez l’organisation. Choisissez ensuite le fichier « Cookies » du profil dans le sélecteur macOS, puis autorisez « Chrome Safe Storage ». Seuls les cookies de session de la Console sont lus, en mémoire; seuls les soldes sont enregistrés et partagés avec vos clients."
-        alert.addButton(withTitle: "Autoriser")
-        alert.addButton(withTitle: "Annuler")
-        alert.addButton(withTitle: "Ouvrir la Console")
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
-        if response == .alertThirdButtonReturn {
-            if let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") {
-                NSWorkspace.shared.open([URL(string: "https://platform.claude.com/settings/billing")!],
-                                        withApplicationAt: chrome, configuration: NSWorkspace.OpenConfiguration())
+    @objc private func connectClaudeConsole() { refreshSite(.claudeConsole, show: true) }
+    @objc private func disconnectOpenAI() {
+        guard !configuredBridgeSource.remote else { return }
+        disconnectSite(.openAI)
+    }
+    @objc private func disconnectConsole() {
+        guard !configuredBridgeSource.remote else { return }
+        disconnectSite(.claudeConsole)
+    }
+    private func refreshClaudeConsoleCredits() { refreshSite(.claudeConsole) }
+
+    private func disconnectSite(_ site: WebQuotaSite) {
+        let session = UserDefaults.standard.string(forKey: site.sessionKey).flatMap(UUID.init(uuidString:))
+        UserDefaults.standard.removeObject(forKey: site.sessionKey)
+        UserDefaults.standard.removeObject(forKey: site.sessionKey + ".path")
+        webReaders.removeValue(forKey: site)?.invalidate()
+        if site == .gemini { lastGeminiRead = nil }
+        try? FileManager.default.removeItem(at: appSupportURL.appendingPathComponent(site.cacheName))
+        if site == .gemini { try? FileManager.default.removeItem(at: appSupportURL.appendingPathComponent("chrome-gemini-cookies.bookmark")) }
+        if site == .claudeConsole { try? FileManager.default.removeItem(at: chromeConsoleBookmarkURL) }
+        if #available(macOS 14, *), let session, session != WebQuotaSite.legacyOpenAIStore {
+            WKWebsiteDataStore.remove(forIdentifier: session) { _ in }
+        } else if session != nil {
+            let store = WKWebsiteDataStore.default()
+            let domain = site.domain
+            let types = WKWebsiteDataStore.allWebsiteDataTypes()
+            store.fetchDataRecords(ofTypes: types) { records in
+                let matches = records.filter { $0.displayName == domain || $0.displayName.hasSuffix("." + domain) }
+                store.removeData(ofTypes: types, for: matches) {}
             }
-        } else if response == .alertFirstButtonReturn {
-            let state = (try? Data(contentsOf: chromeConsoleDirectory.appendingPathComponent("Local State")))
-                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            let profile = state?["profile"] as? [String: Any]
-            let panel = NSOpenPanel()
-            panel.title = "Autoriser la lecture Claude Console"
-            panel.message = "Sélectionnez uniquement le fichier Cookies du profil Chrome connecté à la Console. Seuls les cookies de la Console seront utilisés, sur ce Mac."
-            panel.prompt = "Autoriser la lecture"
-            panel.directoryURL = chromeConsoleDirectory.appendingPathComponent(chromeProfileName(profile?["last_used"]) ?? "Default")
-            panel.canChooseDirectories = false
-            panel.allowsMultipleSelection = false
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            guard isChromeCookieURL(url) else {
-                showSourceError("Choisissez le fichier Cookies dans Default ou Profile N de Google/Chrome.", title: "Claude Console")
+        }
+        loadQuotas()
+    }
+
+    private func markReadingStale(_ url: URL) {
+        guard let data = try? Data(contentsOf: url),
+              var previous = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              previous["updated_at"] != nil, previous["status"] as? String != "stale" else { return }
+        previous["status"] = "stale"
+        if let bytes = try? JSONSerialization.data(withJSONObject: previous) {
+            try? writePrivate(String(decoding: bytes, as: UTF8.self), to: url)
+        }
+    }
+
+    private func refreshSite(_ site: WebQuotaSite, show: Bool = false) {
+        guard !configuredBridgeSource.remote, site != .claudeConsole || claudeVisible else { return }
+        let defaults = UserDefaults.standard
+        let cache = appSupportURL.appendingPathComponent(site.cacheName)
+        let session: UUID
+        if let id = defaults.string(forKey: site.sessionKey).flatMap(UUID.init(uuidString:)) {
+            session = id
+        } else if site == .openAI && FileManager.default.fileExists(atPath: cache.path) {
+            session = WebQuotaSite.legacyOpenAIStore
+            defaults.set(session.uuidString, forKey: site.sessionKey)
+        } else if show {
+            session = UUID()
+            defaults.set(session.uuidString, forKey: site.sessionKey)
+        } else {
+            // Older Companions used a Chrome bookmark. Never reopen that profile for migration.
+            if site == .gemini, FileManager.default.fileExists(atPath: appSupportURL.appendingPathComponent("chrome-gemini-cookies.bookmark").path),
+               (try? Data(contentsOf: cache)).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["error_reason"] as? String != "authentication_required" {
+                try? writePrivate(#"{"status":"unavailable","error_reason":"authentication_required"}"#, to: cache)
+            }
+            return
+        }
+        if webReaders[site] == nil {
+            do {
+                let script = site == .openAI ? "" : try webQuotaScript()
+                let reader = script + (site == .gemini ? "\nreturn readGeminiQuotaPage();" : "\nreturn await readClaudeBillingPage();")
+                let observer: String?
+                switch site {
+                case .openAI: observer = OpenAICreditsCapture.captureScript
+                case .claudeConsole: observer = "(() => {\n" + script + "\nobserveClaudeBilling(); })();"
+                case .gemini: observer = nil
+                }
+                webReaders[site] = WebQuotaWindow(site: site, session: session, reader: reader, observer: observer) { [weak self] result in
+                    guard let self, !self.configuredBridgeSource.remote, site != .claudeConsole || self.claudeVisible,
+                          defaults.string(forKey: site.sessionKey) == session.uuidString else { return }
+                    let detail: String
+                    do {
+                        try FileManager.default.createDirectory(at: self.appSupportURL, withIntermediateDirectories: true)
+                        switch result {
+                        case .quota(let body):
+                            let value: [String: Any]
+                            if site == .openAI {
+                                guard let filtered = openAICreditSnapshot(body) else { throw ClaudeDesktopError.invalidData }
+                                value = filtered
+                            } else if site == .claudeConsole {
+                                guard let filtered = consoleCreditSnapshot(body) else { throw ClaudeDesktopError.invalidData }
+                                value = filtered
+                            } else {
+                                guard body["status"] as? String == "ok", body["updated_at"] is NSNumber,
+                                      let normalized = providerQuotas(body),
+                                      normalized.fiveHour.usedPercent != nil || normalized.weekly.usedPercent != nil else { throw ClaudeDesktopError.invalidData }
+                                value = body
+                            }
+                            try self.writePrivate(String(decoding: JSONSerialization.data(withJSONObject: value), as: UTF8.self), to: cache)
+                            if site == .gemini { try? FileManager.default.removeItem(at: self.appSupportURL.appendingPathComponent("chrome-gemini-cookies.bookmark")) }
+                            if site == .claudeConsole { try? FileManager.default.removeItem(at: chromeConsoleBookmarkURL) }
+                            detail = site == .gemini ? "Quotas synchronisés" : "Crédits synchronisés"
+                        case .signIn:
+                            if site == .gemini {
+                                try self.writePrivate(#"{"status":"unavailable","error_reason":"authentication_required"}"#, to: cache)
+                            } else { self.markReadingStale(cache) }
+                            detail = "Connexion requise"
+                        case .unavailable(let reason):
+                            self.markReadingStale(cache)
+                            detail = reason
+                        }
+                    } catch ClaudeDesktopError.invalidData {
+                        self.markReadingStale(cache)
+                        detail = "La page a répondu, mais les valeurs de " + site.name + " sont incomplètes."
+                    } catch { detail = "La lecture a réussi, mais son enregistrement sur le Mac a échoué." }
+                    if site == .gemini { self.lastGeminiRead = (Date(), detail) }
+                    self.webReaders[site]?.setStatus(detail)
+                    self.loadQuotas()
+                }
+            } catch {
+                if show { showSourceError("Le lecteur de quotas intégré est introuvable.", title: site.name) }
                 return
             }
-            do {
-                let bookmark = try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
-                try FileManager.default.createDirectory(at: appSupportURL, withIntermediateDirectories: true)
-                try writePrivate(bookmark.base64EncodedString(), to: chromeConsoleBookmarkURL)
-                refreshClaudeConsoleCredits(show: true)
-            } catch {
-                showSourceError("macOS n’a pas autorisé la lecture du fichier Cookies. Réessayez depuis ce menu.", title: "Claude Console")
-            }
         }
-    }
-
-    private func refreshClaudeConsoleCredits(show: Bool = false) {
-        guard !configuredBridgeSource.remote, claudeVisible, !refreshingClaudeConsoleCredits else { return }
-        let cache = appSupportURL.appendingPathComponent("claude-console-credits.json")
-        guard show || FileManager.default.fileExists(atPath: cache.path) else { return }
-        refreshingClaudeConsoleCredits = true
-        let finish: (Result<[String: Any], Error>) -> Void = { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.refreshingClaudeConsoleCredits = false
-                guard !self.configuredBridgeSource.remote, self.claudeVisible else { return }
-                do {
-                    let value = try result.get()
-                    try FileManager.default.createDirectory(at: self.appSupportURL, withIntermediateDirectories: true)
-                    let data = try JSONSerialization.data(withJSONObject: value)
-                    try self.writePrivate(String(decoding: data, as: UTF8.self), to: cache)
-                    self.loadQuotas()
-                } catch {
-                    QuotaDiagnostics.shared.capture("claude_console_credits", failure: QuotaDiagnostics.failure(error), remote: false)
-                    if show {
-                        let alert = NSAlert()
-                        alert.messageText = "Crédits Claude Console indisponibles"
-                        if case ClaudeDesktopError.http(let status) = error {
-                            alert.informativeText = "La Console a refusé la lecture (HTTP \(status)). Reconnectez-vous à Claude Console dans Chrome, sélectionnez l’organisation et réessayez."
-                        } else {
-                            alert.informativeText = "Ouvrez Claude Console dans le profil Chrome actif et sélectionnez l’organisation. Sélectionnez à nouveau son fichier Cookies depuis « Autoriser Claude Console via Chrome… », puis autorisez « Chrome Safe Storage » lorsque macOS le demande."
-                        }
-                        NSApp.activate(ignoringOtherApps: true)
-                        alert.runModal()
-                    }
-                }
-            }
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let session = try loadChromeConsoleSession(allowPrompt: show)
-                // shortcut: Console has no public balance API; follow its billing response until one exists.
-                let url = URL(string: "https://platform.claude.com/api/organizations/\(session.organization)/prepaid/credits")!
-                var request = URLRequest(url: url, timeoutInterval: 20)
-                request.setValue("application/json", forHTTPHeaderField: "Accept")
-                request.setValue("sessionKey=\(session.cookie)", forHTTPHeaderField: "Cookie")
-                claudeResetSession.dataTask(with: request) { data, response, error in
-                    if let error { finish(.failure(error)); return }
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    guard status == 200 else { finish(.failure(ClaudeDesktopError.http(status))); return }
-                    guard let data, data.count <= 1_048_576,
-                          let body = try? JSONSerialization.jsonObject(with: data),
-                          let value = consoleCreditSnapshot(["organization_id": session.organization, "credits": body]) else {
-                        finish(.failure(ClaudeDesktopError.invalidData)); return
-                    }
-                    finish(.success(value))
-                }.resume()
-            } catch { finish(.failure(error)) }
-        }
+        webReaders[site]?.refresh(show: show)
     }
 
     private func refreshClaudeDesktop(
@@ -3782,6 +4034,14 @@ private struct QuotaMenu {
             return
         }
         if CommandLine.arguments.contains("--self-test") {
+            precondition(WebQuotaSite.gemini.isQuotaPage(URL(string: "https://gemini.google.com/u/2/usage")))
+            precondition(!WebQuotaSite.gemini.isQuotaPage(URL(string: "https://accounts.google.com/usage")))
+            precondition(!WebQuotaSite.gemini.isQuotaPage(URL(string: "https://gemini.google.com:8443/usage")))
+            precondition(!WebQuotaSite.openAI.isQuotaPage(URL(string: "https://platform.openai.com/login")))
+            precondition(WebQuotaSite.claudeConsole.isQuotaPage(WebQuotaSite.claudeConsole.page))
+            precondition(WebQuotaSite.openAI.cacheName == "openai-api-credits.json")
+            precondition(WebQuotaSite.claudeConsole.cacheName == "claude-console-credits.json")
+            precondition(WebQuotaSite.gemini.cacheName == "gemini-quotas.json")
             let codexApp = FileManager.default.temporaryDirectory.appendingPathComponent("quota-codex-\(UUID().uuidString)/ChatGPT.app")
             defer { try? FileManager.default.removeItem(at: codexApp.deletingLastPathComponent()) }
             let legacyCodex = codexApp.appendingPathComponent("Contents/Resources/codex")
@@ -3904,6 +4164,13 @@ private struct QuotaMenu {
             let apiSnapshot = openAICreditSnapshot(apiBody, now: 1794900000)!
             precondition((apiSnapshot["grants"] as? [[String: Any]])?.count == 1)
             precondition(!String(decoding: try! JSONSerialization.data(withJSONObject: apiSnapshot), as: UTF8.self).contains("test-secret"))
+            var exhausted = apiGrant
+            exhausted["expires_at"] = NSNull()
+            exhausted["used_amount"] = exhausted["grant_amount"]
+            let mixed = openAICreditSnapshot(["organization_id": "org-test", "grants": [apiGrant, exhausted]])
+            precondition((mixed?["grants"] as? [[String: Any]])?.count == 1)
+            exhausted["used_amount"] = 1
+            precondition(openAICreditSnapshot(["organization_id": "org-test", "grants": [exhausted]]) == nil)
             precondition(openAICreditSnapshot(["organization_id": "org-test", "grants": []]) != nil)
             precondition(openAICreditSnapshot(["organization_id": "bad", "grants": [apiGrant]]) == nil)
             for field in ["grant_amount", "used_amount", "effective_at", "expires_at"] {
@@ -3919,6 +4186,17 @@ private struct QuotaMenu {
                 precondition(openAICreditSnapshot(["organization_id": "org-test", "grants": [invalid]]) == nil)
             }
             precondition(providerQuotas(["api_credits": ["currency": "USD", "monthly": 96]])?.apiCredits?["monthly"] as? Int == 96)
+            let quotaUsage: [String: Any] = ["data": ["viewer": ["rpcs": ["getUsageInfo": ["subscriptionTier": "TIER1", "pools": [
+                ["poolType": "GXU_FIVE_HOURLY", "percentageUsed": 0], ["poolType": "GXU_WEEKLY", "percentageUsed": 0.0346205]
+            ]]]]]]
+            let quotaChunk = String(decoding: try! JSONSerialization.data(withJSONObject: [quotaUsage]), as: UTF8.self)
+            let quotaEnvelope = String(decoding: try! JSONSerialization.data(withJSONObject: ["events": [["id": "usage:0", "kind": "chunk", "chunk": quotaChunk]]]), as: UTF8.self)
+            let geminiSample = try! parseWebQuota("parseGeminiUsage", arguments: ["<script data-bg3-relay-preload>\(quotaEnvelope)</script>", 1000])
+            precondition((geminiSample["weekly"] as? [String: Any])?["used_percent"] as? Int == 3)
+            precondition((geminiSample["five_hour"] as? [String: Any])?["used_percent"] as? Int == 0)
+            let grokSample = try! parseWebQuota("parseGrokUsage", arguments: [["fast": ["remainingQueries": 30, "totalQueries": 30, "windowSizeSeconds": 86400]], ["subscriptions": []], 1000])
+            precondition(grokSample["plan"] as? String == "Gratuit")
+            precondition((grokSample["limits"] as? [[String: Any]])?.first?["resets_at"] is NSNull)
             let consoleBody: [String: Any] = ["organization_id": "00000000-0000-4000-8000-000000000001",
                 "credits": ["currency": "USD", "amount_without_scoped_credits": 0, "sessionKey": "test-secret",
                     "promo_tranches": [["currency": "USD", "remaining_amount_minor_units": 8765,
@@ -4311,6 +4589,17 @@ private struct QuotaMenu {
                 autoLaunchOn == true, autoLaunchOff == false,
                 parsedLaunchPID == 4321
             else { exit(1) }
+            dashboardView.quotaPageButton.performClick(nil)
+            precondition(dashboardView.quotaPage == 1 && dashboardView.bankedResetsButton.isHidden && dashboardView.claudeResetsButton.isHidden)
+            dashboardView.quotaPageButton.performClick(nil)
+            precondition(dashboardView.quotaPage == 0)
+            if CommandLine.arguments.contains("--more-quotas") {
+                var extraQuotas = quotas!
+                extraQuotas.gemini = providerQuotas(geminiSample)
+                extraQuotas.grok = providerQuotas(grokSample)
+                dashboardView.snapshot = extraQuotas
+                dashboardView.quotaPageButton.performClick(nil)
+            }
             if CommandLine.arguments.contains("--banked-resets") {
                 dashboardView.bankedResetsButton.performClick(nil)
             }

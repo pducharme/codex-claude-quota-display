@@ -14,16 +14,16 @@ const body = {grants: {data: [grant]}};
 const headers = {'OpenAI-Organization': 'org-test', Authorization: 'Bearer secret-token'};
 
 async function capture({input = endpoint, init = {headers}, payload = body, status = 200,
-  origin = 'https://platform.openai.com', failure} = {}) {
+  origin = 'https://platform.openai.com', responseHeaders, failure} = {}) {
   const messages = [];
-  const response = failure ? null : new Response(typeof payload === 'string' ? payload : JSON.stringify(payload), {status});
+  const response = failure ? null : new Response(typeof payload === 'string' ? payload : JSON.stringify(payload), {status, headers: responseHeaders});
   const pending = failure ? Promise.reject(failure) : Promise.resolve(response);
   let call;
   const originalFetch = function(...args) { call = {receiver: this, args}; return pending; };
   const window = {fetch: originalFetch, webkit: {messageHandlers: {openAICredits: {
     postMessage: value => messages.push(JSON.parse(JSON.stringify(value))),
   }}}};
-  vm.runInNewContext(script, {window, location: {origin, href: `${origin}/settings/organization/billing/credit-grants`},
+  vm.runInNewContext(script, {window, location: {origin, pathname: '/settings/organization/billing/credit-grants', href: `${origin}/settings/organization/billing/credit-grants`},
     URL, Headers, Request, Response, TextEncoder});
   assert.equal(window.fetch(input, init), pending, 'must return the original fetch promise');
   assert.equal(call.receiver, window);
@@ -80,4 +80,13 @@ test('rejects response bodies above 1 MiB, including multibyte JSON', async () =
     assert.ok(Buffer.byteLength(JSON.stringify(payload)) > 1048576);
     assert.deepEqual((await capture({payload})).messages, []);
   }
+});
+
+test('uses a provider-confirmed organization and drops only explicitly inactive grants', async () => {
+  const voided = {...grant, voided_at: 1, expires_at: null};
+  const inactive = {...grant, status: 'inactive', expires_at: null};
+  const active = {...grant, voided_at: null};
+  const {messages} = await capture({init: {headers: {}}, responseHeaders: {'OpenAI-Organization': 'org-provider'},
+    payload: {grants: {data: [inactive, voided, active]}}});
+  assert.deepEqual(messages, [{organization_id: 'org-provider', grants: [grant]}]);
 });

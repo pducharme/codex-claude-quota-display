@@ -41,6 +41,21 @@ from quota_bridge import (
 
 
 class QuotaParsingTest(unittest.TestCase):
+    def test_rendered_console_billing_without_organization_or_expiration_time(self):
+        payload = {"source": "billing_page", "updated_at": 1000, "currency": "USD", "amount_without_scoped_credits": 0,
+                   "promo_tranches": [{"program_id": "subscription_api_credit", "currency": "USD",
+                                      "remaining_amount_minor_units": 19473, "granted_amount_minor_units": 20000,
+                                      "expires_on": "2026-12-25"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "claude-console-credits.json"
+            path.write_text(json.dumps(payload))
+            credits = read_claude_console_credits(path, now=1010)
+            self.assertEqual((credits["monthly"], credits["monthly_granted"], credits["expires_on"]), (194.73, 200, "2026-12-25"))
+            self.assertIsNone(credits["organization_id"])
+            self.assertIsNone(credits["expires_at"])
+            path.write_text(json.dumps(dict(payload, status="stale")))
+            self.assertEqual(read_claude_console_credits(path, now=1010)["status"], "stale")
+
     def test_openai_api_credits_preserve_actual_grants_and_codex_balance(self):
         grant = {"grant_amount": 96, "used_amount": 0, "effective_at": 900.125,
                  "expires_at": 5000, "is_scheduled": False, "is_held_for_prepaid_transition": False}

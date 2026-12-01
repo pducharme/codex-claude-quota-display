@@ -2,15 +2,13 @@
 
 Quota Display permet de suivre ses quotas depuis Chrome, la barre de menus du Mac ou un mini-écran tactile LILYGO T-Display S3 Long.
 
-**Dans la prochaine version**, une flèche ouvre la deuxième page du tableau de bord sur les trois appareils. Gemini y affiche le quota restant sur cinq heures et sur la semaine. Grok indique les requêtes restantes et la durée de la limite pour chaque mode. Codex et Claude restent sur la première page.
+**Companion macOS 1.1.22** affiche les quotas Gemini sur cinq heures et sur la semaine, ainsi que les crédits API OpenAI Platform et Claude Console. Connectez ces services dans le Companion. L’application actualise les données toutes les cinq minutes, même si Chrome est quitté et que les fenêtres de connexion sont fermées. La flèche sous les cartes ouvre la page Gemini et Grok.
 
-**Chrome 1.2.0 fonctionne aussi sans Mac.** Connectez les services voulus dans les paramètres de l’extension, puis fermez leurs onglets. Tant que Chrome fonctionne, les quotas sont actualisés en arrière-plan toutes les cinq minutes. Le mode **Companion Mac** reste disponible pour retrouver les données de son Mac source. C’est ce dernier qui alimente les mini-écrans.
-
-Ces nouveautés sont en préparation pour le Companion 1.1.18, Chrome 1.2.0 et le firmware 2026.11.17.2. Les téléchargements ci-dessous correspondent aux versions déjà publiées.
+La deuxième page des mini-écrans et le mode autonome de l’extension Chrome sont en préparation. Les liens ci-dessous donnent accès aux versions distribuées.
 
 [Guide du Designer : démarrage, modèles, connexions et dépannage](https://pducharme.github.io/codex-claude-quota-display/)
 
-[Télécharger le Companion macOS 1.1.17](https://github.com/pducharme/codex-claude-quota-display/releases/tag/v1.1.17)
+[Télécharger le Companion macOS 1.1.22](https://github.com/pducharme/codex-claude-quota-display/releases/tag/v1.1.22)
 · [Télécharger l’extension Chrome 1.0.4](https://github.com/pducharme/codex-claude-quota-display/releases/tag/chrome-v1.0.4)
 · [Installer l’extension](#installer-lextension-chrome)
 · [Confidentialité de l’extension](chrome-extension/PRIVACY.md)
@@ -76,15 +74,12 @@ Le projet contient quatre parties :
 - Codex.app et/ou Claude Desktop installés et connectés.
 
 Pour mettre à jour un Companion déjà installé, utilisez **Paramètres → Mises à
-jour → Vérifier les mises à jour…**. La version 1.1.17 ajoute les crédits API
-mensuels OpenAI, séparément des crédits Work/Codex, avec le montant utilisé /
-réellement accordé et l’expiration UTC. Le ZIP contient l’application universelle signée Developer ID
-avec sa signature Sparkle.
+jour → Vérifier les mises à jour…**. Le ZIP contient l’application universelle signée Developer ID, distribuée avec Sparkle.
 Les versions antérieures à 1.0.7 restent dirigées vers une installation manuelle
 depuis la page de téléchargement.
 
 Pour une première installation avec configuration du pont API, téléchargez le
-[paquet 1.1.17](https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.17/Quota-Display-1.1.17.pkg),
+[paquet 1.1.22](https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.22/Quota-Display-1.1.22.pkg),
 puis ouvrez-le. Le paquet universel prend en charge Apple Silicon et Intel. Il
 installe le Companion et son pont API, puis configure leur démarrage à
 l’ouverture de session.
@@ -108,21 +103,9 @@ Après l’installation :
    nouvelle autorisation est nécessaire au passage depuis une ancienne signature.
 4. Choisissez **Actualiser les quotas**.
 
-Pour les crédits API Claude, ouvrez **Paramètres → API et connexions → Connexions →
-Autoriser Claude Console via Chrome…** sur le Mac source. Connectez-vous à la
-Console dans le profil Chrome actif et sélectionnez l’organisation concernée.
-Dans le sélecteur macOS, choisissez le fichier **Cookies** de ce profil, puis
-autorisez **Chrome Safe Storage** si macOS le demande. Une autorisation de lecture
-du fichier est conservée sur ce Mac. Le Companion
-réutilise uniquement les cookies de session de la Console, en mémoire, pour
-relire ses soldes toutes les cinq minutes; il n’enregistre aucun cookie.
-Les crédits achetés et les crédits mensuels sont affichés séparément. Le mensuel
-indique le montant utilisé / accordé en USD, suivi de sa date d’expiration (UTC).
-Les autres crédits promotionnels sont identifiés séparément. Après quinze
-minutes sans lecture réussie, le dernier solde est marqué **≈**; reconnectez la
-Console si nécessaire. Un solde non fourni reste **—**, jamais un zéro supposé.
-Les clients Chrome et les mini-écrans lisent ces valeurs par l’API existante et
-nécessitent leurs versions prenant en charge l’affichage des crédits.
+Sur le Mac source, ouvrez **Paramètres → API et connexions → Connexions**, puis **Connecter Gemini…**, **Connecter OpenAI Platform…** ou **Connecter Claude Console…**. Choisissez le compte ou l’organisation dans la fenêtre du fournisseur. Après la première synchronisation, vous pouvez fermer la fenêtre. Lors d’une mise à niveau depuis une version utilisant Chrome pour Gemini ou Claude Console, reconnectez ces services une fois dans le Companion. Grok conserve sa connexion via Chrome.
+
+La carte Claude distingue les crédits API achetés des crédits mensuels. Le montant mensuel utilisé et le total accordé sont indiqués en USD, avec l’expiration lorsqu’elle est fournie. Si la lecture échoue ou date de plus de quinze minutes, **≈** signale la dernière valeur connue. Un montant inconnu s’affiche **—**.
 
 Pour les crédits API mensuels OpenAI (Companion 1.1.17 et Chrome 1.0.4), choisissez
 **Paramètres → API et connexions → Connexions → Connecter OpenAI Platform…** sur le Mac source. Connectez-vous dans
