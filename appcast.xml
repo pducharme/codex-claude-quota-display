@@ -2,6 +2,32 @@
     <channel>
         <title>Quota Display</title>
         <item>
+            <title>1.1.22</title>
+            <pubDate>Tue, 01 Dec 2026 00:50:36 -0500</pubDate>
+            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
+            <sparkle:minimumUpdateVersion>1.0.7</sparkle:minimumUpdateVersion>
+            <sparkle:criticalUpdate sparkle:version="1.1.11"/>
+            <sparkle:version>1.1.22</sparkle:version>
+            <sparkle:shortVersionString>1.1.22</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<h2>Quota Display 1.1.22 pour macOS</h2>
+<p>Gemini, OpenAI Platform et Claude Console se connectent directement dans le Companion. Sur le Mac source, ouvrez <strong>Paramètres → API et connexions → Connexions</strong> et choisissez le fournisseur. Après la synchronisation, vous pouvez fermer la fenêtre et quitter Chrome. Le Companion vérifie les quotas et les crédits toutes les cinq minutes.</p>
+<p>La flèche sous les cartes ouvre les quotas Gemini sur cinq heures et sur la semaine. La carte Codex affiche les crédits API OpenAI de l’organisation sélectionnée. La carte Claude distingue les crédits achetés des crédits mensuels. Le signe <strong>≈</strong> indique un relevé ancien.</p>
+<p>Si vous utilisiez Chrome pour autoriser Gemini ou Claude Console, connectez ces services une première fois dans le Companion. La session OpenAI Platform existante est reprise lorsqu’elle est disponible.</p>
+<p>L’application universelle prend en charge macOS 13 et les versions ultérieures sur Apple Silicon et Intel. Utilisez <strong>Vérifier les mises à jour…</strong> dans le Companion ou le paquet PKG pour une première installation. Le paquet d’installation n’est pas notarié.</p>
+]]></description>
+            <enclosure url="https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.22/Quota-Display-1.1.22.zip" length="3753919" type="application/octet-stream" sparkle:edSignature="9vfSfbNNnQUQMDvzCeFi34m4noCMqG06Tk9om3l1lLzSwtTBus3N/oUjpGsfz03+YH1XSvq+QJd8TGomJaZLBQ=="/>
+        </item>
+        <item>
+            <title>Installation manuelle du Companion 1.1.22</title>
+            <pubDate>Tue, 01 Dec 2026 00:50:36 -0500</pubDate>
+            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
+            <sparkle:version>1.1.22</sparkle:version>
+            <sparkle:shortVersionString>1.1.22</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description>Les versions antérieures à 1.0.7 doivent être réinstallées depuis la page de téléchargement. Leurs préférences et leur source de quotas doivent être conservées.</description>
+        </item>
+        <item>
             <title>1.1.17</title>
             <pubDate>Tue, 17 Nov 2026 09:06:40 -0500</pubDate>
             <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
@@ -22,15 +48,6 @@
 <p>Application universelle Intel et Apple Silicon, avec les signatures Developer ID et Sparkle existantes. Le paquet d’installation n’est pas notarié par Apple.</p>
 ]]></description>
             <enclosure url="https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.17/Quota-Display-1.1.17.zip" length="3631212" type="application/octet-stream" sparkle:edSignature="yuTd02XEOm8BvoJB9pBoOBhbdTUEStOFvL/kYOJVY9xYtvFf2v8EiNk/sp9fTbHzZABlDqMMS19hbrKjJJuHDQ=="/>
-        </item>
-        <item>
-            <title>Installation manuelle du Companion 1.1.17</title>
-            <pubDate>Tue, 17 Nov 2026 09:06:40 -0500</pubDate>
-            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
-            <sparkle:version>1.1.17</sparkle:version>
-            <sparkle:shortVersionString>1.1.17</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description>Les versions antérieures à 1.0.7 doivent être réinstallées depuis la page de téléchargement. Leurs préférences et leur source de quotas doivent être conservées.</description>
         </item>
         <item>
             <title>1.1.16</title>
