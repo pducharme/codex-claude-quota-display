@@ -2,6 +2,30 @@
     <channel>
         <title>Quota Display</title>
         <item>
+            <title>1.1.23</title>
+            <pubDate>Thu, 03 Dec 2026 20:24:04 -0500</pubDate>
+            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
+            <sparkle:minimumUpdateVersion>1.0.7</sparkle:minimumUpdateVersion>
+            <sparkle:criticalUpdate sparkle:version="1.1.11"/>
+            <sparkle:version>1.1.23</sparkle:version>
+            <sparkle:shortVersionString>1.1.23</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<h2>Quota Display 1.1.23 pour macOS</h2>
+<p>Les crédits API Claude s’affichent à nouveau dans le tableau de bord. La version 1.1.22 pouvait afficher « — » même après une connexion réussie, car Claude Console redirigeait le Companion vers une nouvelle page de facturation.</p>
+<p>Installez la mise à jour sur le Mac source. Si votre session Claude Console est valide, la synchronisation reprend automatiquement. Lors d’une nouvelle connexion, choisissez votre organisation et cliquez sur <strong>Afficher la facturation</strong> si nécessaire. Le message <strong>Crédits synchronisés</strong> indique que vous pouvez fermer la fenêtre. Le Companion relit ensuite les montants toutes les cinq minutes.</p>
+]]></description>
+            <enclosure url="https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.23/Quota-Display-1.1.23.zip" length="3754488" type="application/octet-stream" sparkle:edSignature="6Mphvn2ZwBHyHy5bXtwUqvRuDZKn2CWirm6kTxG11KgG5WW/PPFgqugVcsvfqHcx7sk8dZ7hoQHCMVf3pNiADQ=="/>
+        </item>
+        <item>
+            <title>Installation manuelle du Companion 1.1.23</title>
+            <pubDate>Thu, 03 Dec 2026 20:24:04 -0500</pubDate>
+            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
+            <sparkle:version>1.1.23</sparkle:version>
+            <sparkle:shortVersionString>1.1.23</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description>Les versions antérieures à 1.0.7 doivent être réinstallées depuis la page de téléchargement. Leurs préférences et leur source de quotas doivent être conservées.</description>
+        </item>
+        <item>
             <title>1.1.22</title>
             <pubDate>Tue, 01 Dec 2026 00:50:36 -0500</pubDate>
             <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
@@ -17,15 +41,6 @@
 <p>L’application universelle prend en charge macOS 13 et les versions ultérieures sur Apple Silicon et Intel. Utilisez <strong>Vérifier les mises à jour…</strong> dans le Companion ou le paquet PKG pour une première installation. Le paquet d’installation n’est pas notarié.</p>
 ]]></description>
             <enclosure url="https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.22/Quota-Display-1.1.22.zip" length="3753919" type="application/octet-stream" sparkle:edSignature="9vfSfbNNnQUQMDvzCeFi34m4noCMqG06Tk9om3l1lLzSwtTBus3N/oUjpGsfz03+YH1XSvq+QJd8TGomJaZLBQ=="/>
-        </item>
-        <item>
-            <title>Installation manuelle du Companion 1.1.22</title>
-            <pubDate>Tue, 01 Dec 2026 00:50:36 -0500</pubDate>
-            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
-            <sparkle:version>1.1.22</sparkle:version>
-            <sparkle:shortVersionString>1.1.22</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description>Les versions antérieures à 1.0.7 doivent être réinstallées depuis la page de téléchargement. Leurs préférences et leur source de quotas doivent être conservées.</description>
         </item>
         <item>
             <title>1.1.17</title>

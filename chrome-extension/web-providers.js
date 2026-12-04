@@ -5,7 +5,7 @@ export const WEB_SERVICES = {
     origins: ['https://claude.ai/*'], permissions: ['cookies']},
   openaiCredits: {label: 'Crédits API OpenAI', connectURL: 'https://platform.openai.com/settings/organization/billing/overview',
     origins: ['https://platform.openai.com/*', 'https://api.openai.com/*'], permissions: ['scripting']},
-  claudeCredits: {label: 'Crédits API Claude', connectURL: 'https://platform.claude.com/settings/billing',
+  claudeCredits: {label: 'Crédits API Claude', connectURL: 'https://platform.claude.com/spending/billing',
     origins: ['https://platform.claude.com/*'], permissions: ['cookies']},
   gemini: {label: 'Gemini', connectURL: 'https://gemini.google.com/usage',
     origins: ['https://gemini.google.com/*'], permissions: ['cookies']},
@@ -250,7 +250,7 @@ function claudeBillingSnapshot(organization, source) {
 const consoleOrganization = id => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const consoleBillingResource = /^\/api\/organizations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/prepaid\/credits\/?$/i;
 function consoleBillingPage() {
-  return location.origin === 'https://platform.claude.com' && /^\/settings\/billing\/?$/.test(location.pathname);
+  return location.origin === 'https://platform.claude.com' && /^\/(?:settings|spending)\/billing\/?$/.test(location.pathname);
 }
 
 // Observe the exact read made by the Console. This also works when resource timing is unavailable.

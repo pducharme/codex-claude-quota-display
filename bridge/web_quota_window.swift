@@ -13,7 +13,7 @@ enum WebQuotaSite: String {
     var page: URL {
         switch self {
         case .gemini: return URL(string: "https://gemini.google.com/usage")!
-        case .claudeConsole: return URL(string: "https://platform.claude.com/settings/billing")!
+        case .claudeConsole: return URL(string: "https://platform.claude.com/spending/billing")!
         case .openAI: return URL(string: "https://platform.openai.com/settings/organization/billing/credit-grants")!
         }
     }
@@ -25,6 +25,7 @@ enum WebQuotaSite: String {
         if self == .gemini {
             return url.path.range(of: #"^/(u/[0-9]+/)?usage/?$"#, options: .regularExpression) != nil
         }
+        if self == .claudeConsole, ["/settings/billing", "/settings/billing/"].contains(url.path) { return true }
         return url.path == page.path || url.path == page.path + "/"
     }
     var sessionKey: String { "webQuotaSession." + rawValue }
@@ -96,6 +97,9 @@ final class WebQuotaWindow: NSWindowController, WKNavigationDelegate, WKUIDelega
     func refresh(show: Bool) {
         guard valid else { return }
         if show {
+            if site != .gemini {
+                setStatus("Choisissez votre organisation, puis affichez la facturation.")
+            }
             NSApp.activate(ignoringOtherApps: true)
             showWindow(nil)
             window?.makeKeyAndOrderFront(nil)

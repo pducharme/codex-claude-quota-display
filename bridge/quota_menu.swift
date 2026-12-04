@@ -3766,7 +3766,7 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
                             try self.writePrivate(String(decoding: JSONSerialization.data(withJSONObject: value), as: UTF8.self), to: cache)
                             if site == .gemini { try? FileManager.default.removeItem(at: self.appSupportURL.appendingPathComponent("chrome-gemini-cookies.bookmark")) }
                             if site == .claudeConsole { try? FileManager.default.removeItem(at: chromeConsoleBookmarkURL) }
-                            detail = site == .gemini ? "Quotas synchronisés" : "Crédits synchronisés"
+                            detail = site == .gemini ? "Quotas synchronisés" : "Crédits synchronisés. Vous pouvez fermer cette fenêtre."
                         case .signIn:
                             if site == .gemini {
                                 try self.writePrivate(#"{"status":"unavailable","error_reason":"authentication_required"}"#, to: cache)
@@ -4039,6 +4039,10 @@ private struct QuotaMenu {
             precondition(!WebQuotaSite.gemini.isQuotaPage(URL(string: "https://gemini.google.com:8443/usage")))
             precondition(!WebQuotaSite.openAI.isQuotaPage(URL(string: "https://platform.openai.com/login")))
             precondition(WebQuotaSite.claudeConsole.isQuotaPage(WebQuotaSite.claudeConsole.page))
+            precondition(WebQuotaSite.claudeConsole.isQuotaPage(URL(string: "https://platform.claude.com/settings/billing")))
+            precondition(WebQuotaSite.claudeConsole.isQuotaPage(URL(string: "https://platform.claude.com/spending/billing/")))
+            precondition(!WebQuotaSite.claudeConsole.isQuotaPage(URL(string: "https://platform.claude.com/spending/billing/history")))
+            precondition(!WebQuotaSite.claudeConsole.isQuotaPage(URL(string: "https://claude.ai/spending/billing")))
             precondition(WebQuotaSite.openAI.cacheName == "openai-api-credits.json")
             precondition(WebQuotaSite.claudeConsole.cacheName == "claude-console-credits.json")
             precondition(WebQuotaSite.gemini.cacheName == "gemini-quotas.json")

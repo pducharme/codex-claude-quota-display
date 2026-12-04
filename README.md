@@ -2,13 +2,13 @@
 
 Quota Display permet de suivre ses quotas depuis Chrome, la barre de menus du Mac ou un mini-écran tactile LILYGO T-Display S3 Long.
 
-**Companion macOS 1.1.22** affiche les quotas Gemini sur cinq heures et sur la semaine, ainsi que les crédits API OpenAI Platform et Claude Console. Connectez ces services dans le Companion. L’application actualise les données toutes les cinq minutes, même si Chrome est quitté et que les fenêtres de connexion sont fermées. La flèche sous les cartes ouvre la page Gemini et Grok.
+**Companion macOS 1.1.23** affiche les quotas Gemini sur cinq heures et sur la semaine, ainsi que les crédits API OpenAI Platform et Claude Console. Cette version reconnaît la nouvelle page de facturation de Claude Console. Connectez ces services dans le Companion. L’application actualise les données toutes les cinq minutes, même si Chrome est quitté et que les fenêtres de connexion sont fermées. La flèche sous les cartes ouvre la page Gemini et Grok.
 
 La deuxième page des mini-écrans et le mode autonome de l’extension Chrome sont en préparation. Les liens ci-dessous donnent accès aux versions distribuées.
 
 [Guide du Designer : démarrage, modèles, connexions et dépannage](https://pducharme.github.io/codex-claude-quota-display/)
 
-[Télécharger le Companion macOS 1.1.22](https://github.com/pducharme/codex-claude-quota-display/releases/tag/v1.1.22)
+[Télécharger le Companion macOS 1.1.23](https://github.com/pducharme/codex-claude-quota-display/releases/tag/v1.1.23)
 · [Télécharger l’extension Chrome 1.0.4](https://github.com/pducharme/codex-claude-quota-display/releases/tag/chrome-v1.0.4)
 · [Installer l’extension](#installer-lextension-chrome)
 · [Confidentialité de l’extension](chrome-extension/PRIVACY.md)
@@ -79,7 +79,7 @@ Les versions antérieures à 1.0.7 restent dirigées vers une installation manue
 depuis la page de téléchargement.
 
 Pour une première installation avec configuration du pont API, téléchargez le
-[paquet 1.1.22](https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.22/Quota-Display-1.1.22.pkg),
+[paquet 1.1.23](https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.23/Quota-Display-1.1.23.pkg),
 puis ouvrez-le. Le paquet universel prend en charge Apple Silicon et Intel. Il
 installe le Companion et son pont API, puis configure leur démarrage à
 l’ouverture de session.

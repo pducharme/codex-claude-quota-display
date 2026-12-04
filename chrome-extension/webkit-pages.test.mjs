@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = (await readFile(new URL('./web-providers.js', import.meta.url), 'utf8')).replaceAll('export ', '');
 const preload = await readFile(new URL('./fixtures/gemini-usage.html', import.meta.url), 'utf8');
 const gemini = 'https://gemini.google.com/usage';
-const billing = 'https://platform.claude.com/settings/billing';
+const billing = 'https://platform.claude.com/spending/billing';
 const org = '00000000-0000-4000-8000-000000000001';
 const resource = 'https://platform.claude.com/api/organizations/' + org + '/prepaid/credits';
 
@@ -16,6 +16,16 @@ function page(url, script, {text = '', html = '', links = [], resources = [], fe
   return vm.runInNewContext(source + '\n' + script, {location: new URL(url), URL, AbortSignal, document, fetch, cookieStore,
     performance: {getEntriesByType: () => resources.map(name => ({name}))}});
 }
+
+test('Claude accepts the current and legacy billing pages only on the Console origin', () => {
+  for (const path of ['/spending/billing', '/spending/billing/', '/settings/billing', '/settings/billing/']) {
+    assert.equal(page(new URL(path, billing), 'consoleBillingPage()'), true);
+  }
+  for (const url of [billing + '/history', 'https://platform.claude.com/login',
+    'https://platform.claude.com:8443/spending/billing', 'https://claude.ai/spending/billing']) {
+    assert.equal(page(url, 'consoleBillingPage()'), false);
+  }
+});
 
 test('Gemini quota page supplies normalized windows including zero and reset, never raw markup', () => {
   const q = page('https://gemini.google.com/u/1/usage', 'readGeminiQuotaPage()', {html: preload});
