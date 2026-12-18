@@ -45,6 +45,17 @@ test('rendered Gemini meters recognize French and English, keep unknowns, and di
     assert.equal(q.five_hour.used_percent, 0);
     assert.equal(q.weekly.used_percent, 4);
   }
+  // Page as rendered on 2026-12-18: value after a colon, reset line before or after it, icon name after the label.
+  for (const text of ["Limites d'utilisation\nPRO\nMises à jour il y a 1 min\nUtilisation actuelle info\nUtilisation\u00a0: 1\u202f%\n" +
+    'Réinitialisation à 20:19\nLimite hebdomadaire\nRéinitialisation le 22 déc. à 22:19\nUtilisation : 3 %',
+    'Usage limits\nCurrent usage\nUsage: 1%\nResets at 8:19 PM\nWeekly limit\nResets Dec 22 at 10:19 PM\nUsage: 3%',
+    // Same values with the line breaks a different layout would give.
+    'Utilisation actuelle info Utilisation : 1 %\nRéinitialisation à 20:19\nLimite hebdomadaire Réinitialisation le 22 déc. à 22:19 Utilisation : 3 %',
+    'Utilisation actuelle\ninfo\nUtilisation :\n1 %\nLimite hebdomadaire\nRéinitialisation le 22 déc. à 22:19\nUtilisation :\n3 %']) {
+    const q = page(gemini, 'readGeminiQuotaPage()', {text});
+    assert.equal(q.five_hour.used_percent, 1);
+    assert.equal(q.weekly.used_percent, 3);
+  }
   const q = page(gemini, 'readGeminiQuotaPage()', {text:'Current usage\nUnavailable\nWeekly limit\n7% used'});
   assert.equal(q.five_hour.used_percent, null);
   assert.equal(q.weekly.used_percent, 7);

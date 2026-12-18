@@ -2,13 +2,13 @@
 
 Quota Display permet de suivre ses quotas depuis Chrome, la barre de menus du Mac ou un mini-écran tactile LILYGO T-Display S3 Long.
 
-**Companion macOS 1.1.23** affiche les quotas Gemini sur cinq heures et sur la semaine, ainsi que les crédits API OpenAI Platform et Claude Console. Cette version reconnaît la nouvelle page de facturation de Claude Console. Connectez ces services dans le Companion. L’application actualise les données toutes les cinq minutes, même si Chrome est quitté et que les fenêtres de connexion sont fermées. La flèche sous les cartes ouvre la page Gemini et Grok.
+**Companion macOS 1.1.24** affiche les quotas Gemini sur cinq heures et sur la semaine, ainsi que les crédits API OpenAI Platform et Claude Console. Cette version reconnaît la nouvelle présentation de la page des limites d’utilisation de Gemini. Connectez ces services dans le Companion. L’application actualise les données toutes les cinq minutes, même si Chrome est quitté et que les fenêtres de connexion sont fermées. La flèche sous les cartes ouvre la page Gemini et Grok.
 
 La deuxième page des mini-écrans et le mode autonome de l’extension Chrome sont en préparation. Les liens ci-dessous donnent accès aux versions distribuées.
 
 [Guide du Designer : démarrage, modèles, connexions et dépannage](https://pducharme.github.io/codex-claude-quota-display/)
 
-[Télécharger le Companion macOS 1.1.23](https://github.com/pducharme/codex-claude-quota-display/releases/tag/v1.1.23)
+[Télécharger le Companion macOS 1.1.24](https://github.com/pducharme/codex-claude-quota-display/releases/tag/v1.1.24)
 · [Télécharger l’extension Chrome 1.0.4](https://github.com/pducharme/codex-claude-quota-display/releases/tag/chrome-v1.0.4)
 · [Installer l’extension](#installer-lextension-chrome)
 · [Confidentialité de l’extension](chrome-extension/PRIVACY.md)
@@ -79,7 +79,7 @@ Les versions antérieures à 1.0.7 restent dirigées vers une installation manue
 depuis la page de téléchargement.
 
 Pour une première installation avec configuration du pont API, téléchargez le
-[paquet 1.1.23](https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.23/Quota-Display-1.1.23.pkg),
+[paquet 1.1.24](https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.24/Quota-Display-1.1.24.pkg),
 puis ouvrez-le. Le paquet universel prend en charge Apple Silicon et Intel. Il
 installe le Companion et son pont API, puis configure leur démarrage à
 l’ouverture de session.
@@ -226,14 +226,16 @@ révisions actuelles.
 
 ### Firmware précompilé
 
-Pour les crédits API mensuels OpenAI, téléchargez `quota-display-openai-2026.11.17-app.bin`
-et sa somme SHA-256 dans la
-[release firmware du 17 novembre 2026](https://github.com/pducharme/codex-claude-quota-display/releases/tag/firmware-2026.11.17).
+Téléchargez `quota-display-power-2026.12.18-app.bin` et sa somme SHA-256 dans la
+[release firmware du 18 décembre 2026](https://github.com/pducharme/codex-claude-quota-display/releases/tag/firmware-2026.12.18).
 Sur un écran déjà configuré, écrivez cette image application à **`0x10000`**
-pour conserver les réglages. Le Companion source doit utiliser la version 1.1.17
-ou une version plus récente et être connecté à OpenAI Platform pour fournir ces
-soldes. L’affichage hebdomadaire adaptatif, les crédits Claude, le Designer et les
-alertes Avion restent pris en charge.
+pour conserver les réglages. Cette version corrige les coupures d’alimentation
+d’un écran sans batterie branché sur un câble ou un port USB un peu faible :
+sans batterie, la charge est arrêtée; avec une batterie, elle reste active.
+Pour les crédits API mensuels OpenAI, le Companion source doit utiliser la version 1.1.17
+ou une version plus récente et être connecté à OpenAI Platform. L’affichage
+hebdomadaire adaptatif, les crédits Claude, le Designer et les alertes Avion
+restent pris en charge.
 
 La [version firmware du 20 septembre 2026](https://github.com/pducharme/codex-claude-quota-display/releases/tag/firmware-2026.09.20)
 inclut les réglages web tactiles et désactive la DEL de charge clignotante dès
@@ -242,7 +244,7 @@ Les deux images et leurs sommes SHA-256 sont disponibles dans cette release,
 indépendamment des mises à jour de l’application Mac.
 
 Pour une première installation, téléchargez cette
-[image complète `quota-display-openai-2026.11.17-full.bin`](https://github.com/pducharme/codex-claude-quota-display/releases/download/firmware-2026.11.17/quota-display-openai-2026.11.17-full.bin)
+[image complète `quota-display-power-2026.12.18-full.bin`](https://github.com/pducharme/codex-claude-quota-display/releases/download/firmware-2026.12.18/quota-display-power-2026.12.18-full.bin)
 et écrivez-la à l’adresse `0x0` depuis le dossier de téléchargement :
 
 ```sh
@@ -251,7 +253,7 @@ python3 -m venv .venv
 python -m pip install esptool
 SERIAL_PORT=/dev/cu.usbmodemXXXX
 python -m esptool --chip esp32s3 --port "$SERIAL_PORT" \
-  write_flash 0x0 quota-display-openai-2026.11.17-full.bin
+  write_flash 0x0 quota-display-power-2026.12.18-full.bin
 ```
 
 Remplacez la valeur de `SERIAL_PORT` par le port USB détecté sur votre
@@ -262,7 +264,7 @@ application à `0x10000` afin de conserver le Wi-Fi, la clé et l’horaire de v
 
 ```sh
 python -m esptool --chip esp32s3 --port "$SERIAL_PORT" \
-  write_flash 0x10000 quota-display-openai-2026.11.17-app.bin
+  write_flash 0x10000 quota-display-power-2026.12.18-app.bin
 ```
 
 N’utilisez pas l’image complète à `0x0` pour cette mise à jour : elle recouvre

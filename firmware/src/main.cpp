@@ -1535,6 +1535,49 @@ void handleTouch() {
   swipePull = 0;
 }
 
+int readPower(uint8_t reg) {
+  constexpr uint8_t address = 0x6A;
+  Wire.beginTransmission(address);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(address, uint8_t(1)) != 1) return -1;
+  return Wire.read();
+}
+
+bool writePower(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(uint8_t(0x6A));
+  Wire.write(reg);
+  Wire.write(value);
+  return Wire.endTransmission() == 0;
+}
+
+// SY6970 with an empty battery connector: charging holds the connector at 4.2 V, and the charger
+// cuts its input as soon as USB sags to within 65 mV of it, so a Wi-Fi peak on a weak cable
+// resets the ESP32. Hence charging off (REG03 bit 4), 1 A input limit with the 0.5 A ILIM pin
+// ignored (REG00) and an absolute 3.9 V input floor (REG0D).
+// With a battery: the charger's power-on values, which charge it within a 0.5 A USB port.
+bool setBatteryFitted(bool fitted) {
+  int charge = readPower(0x03);
+  return charge >= 0 && writePower(0x03, fitted ? charge | 0x10 : charge & ~0x10) &&
+    writePower(0x00, fitted ? 0x48 : 0x12) && writePower(0x0D, fitted ? 0x13 : 0x8D);
+}
+
+// REG0E, readable only while charging is off: an empty connector decays to the 2.3 V floor of
+// the charger's ADC within seconds, a battery stays above 2.5 V. First look after 30 s, the
+// earliest an empty connector was measured at the floor: reading it before it has decayed would
+// turn charging back on.
+// shortcut: a battery pulled out while charging is only noticed at the next reset.
+void detectBattery() {
+  static bool fitted = false;
+  static uint32_t next = 30000;
+  if (fitted || static_cast<int32_t>(millis() - next) < 0) return;
+  next = millis() + 10000;
+  int level = readPower(0x0E);
+  if (level >= 0 && (level & 0x7F) >= 10 && setBatteryFitted(true)) {
+    fitted = true;
+    Serial.println("Battery found: charging on");
+  }
+}
+
 bool disableStatusLed() {
   // SY6970 REG07: same settings as XPowersLib init + disableStatLed.
   // Disable the I2C watchdog so it cannot restore the blinking LED; retain
@@ -1569,6 +1612,11 @@ void setupDisplay() {
   Wire.begin(TOUCH_SDA, TOUCH_SCL, 100000);
   Wire.setTimeOut(20);
   Serial.printf("Charge status LED: %s\n", disableStatusLed() ? "disabled" : "I2C error");
+  // After the watchdog is off, or the charger would restore its own values within 40 s.
+  // REG02: continuous voltage measurement, which detectBattery() reads.
+  int adc = readPower(0x02);
+  Serial.printf("Charger without battery: %s\n",
+                adc >= 0 && writePower(0x02, adc | 0xC0) && setBatteryFitted(false) ? "set" : "I2C error");
 
   if (!panel->begin(32000000) || !view->begin(GFX_SKIP_OUTPUT_BEGIN)) {
     while (true) delay(1000);
@@ -1639,6 +1687,7 @@ void setup() {
 
 void loop() {
   web.handleClient();
+  detectBattery();
   if (currentPage == Page::Settings && millis() - settingsStarted >= SETTINGS_MS) {
     closeSettings();
   }

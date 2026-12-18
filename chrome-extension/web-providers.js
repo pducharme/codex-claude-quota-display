@@ -217,17 +217,23 @@ export function readGeminiQuotaPage() {
     if (preloads.length) return parseGeminiUsage(preloads.join(''));
   } catch { /* Some versions render the meters without a complete preload. */ }
   const lines = (document.body?.innerText || '').slice(0, 65536).split(/\n/).map(line => line.trim()).filter(Boolean);
-  const five = /^(?:current usage|5[- ]hour (?:usage|limit)|utilisation actuelle|limite (?:de|sur) (?:5|cinq) heures)$/i;
-  const weekly = /^(?:weekly (?:usage|limit)|limite hebdomadaire|utilisation hebdomadaire)$/i;
+  // Prefix match: the label line can end with the name of the info icon beside it.
+  const five = /^(?:current usage|5[- ]hour (?:usage|limit)|utilisation actuelle|limite (?:de|sur) (?:5|cinq) heures)(?!\S)/i;
+  const weekly = /^(?:weekly (?:usage|limit)|limite hebdomadaire|utilisation hebdomadaire)(?!\S)/i;
   function meter(label) {
     const index = lines.findIndex(line => label.test(line));
     if (index < 0) return emptyWindow();
+    // The value sits on the label's own line or on one of the next few, up to the next meter.
+    const block = [lines[index].replace(label, '')];
     for (const line of lines.slice(index + 1, index + 6)) {
       if (five.test(line) || weekly.test(line)) break;
-      const used = /^(\d{1,3})\s*%\s*(?:used|utilisé(?:e|s|es)?)(?=\s|$|[.,])/i.exec(line);
-      if (used && Number(used[1]) <= 100) return {used_percent: Number(used[1]), resets_at: null};
+      block.push(line);
     }
-    return emptyWindow();
+    // "1% used" on older pages, "Utilisation : 1 %" since December 2026.
+    const used = /(?:^|\s)(\d{1,3})\s*%\s*(?:used|utilisé(?:e|s|es)?)(?=\s|$|[.,])|(?:^|\s)(?:usage|utilisation)\s*:\s*(\d{1,3})\s*%/i
+      .exec(block.join(' '));
+    const percent = Number(used?.[1] ?? used?.[2]);
+    return used && percent <= 100 ? {used_percent: percent, resets_at: null} : emptyWindow();
   }
   const five_hour = meter(five), week = meter(weekly);
   if (five_hour.used_percent === null && week.used_percent === null &&

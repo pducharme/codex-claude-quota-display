@@ -2,6 +2,30 @@
     <channel>
         <title>Quota Display</title>
         <item>
+            <title>1.1.24</title>
+            <pubDate>Fri, 18 Dec 2026 17:45:12 -0500</pubDate>
+            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
+            <sparkle:minimumUpdateVersion>1.0.7</sparkle:minimumUpdateVersion>
+            <sparkle:criticalUpdate sparkle:version="1.1.11"/>
+            <sparkle:version>1.1.24</sparkle:version>
+            <sparkle:shortVersionString>1.1.24</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<h2>Quota Display 1.1.24 pour macOS</h2>
+<p>Le Companion reconnaît la nouvelle présentation de la page des limites d’utilisation de Gemini. Depuis ce changement, la fenêtre Gemini affichait « Les données attendues ne figurent pas dans la page de Gemini » même avec une session valide, et les quotas Gemini ne se mettaient plus à jour.</p>
+<p>Installez la mise à jour sur le Mac source. Si votre session Gemini est valide, la synchronisation reprend automatiquement. Avec cette présentation, l’heure de réinitialisation de Gemini peut rester vide.</p>
+]]></description>
+            <enclosure url="https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.24/Quota-Display-1.1.24.zip" length="3755214" type="application/octet-stream" sparkle:edSignature="QJDAZlkFqBlPuZq2VHyjMGSrdCePmL0IhAtH5F1UK7w3oBA7YPgaJOt7M8zPdudZhqVyFcQm+qzsc2Z7OUZ3AA=="/>
+        </item>
+        <item>
+            <title>Installation manuelle du Companion 1.1.24</title>
+            <pubDate>Fri, 18 Dec 2026 17:45:12 -0500</pubDate>
+            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
+            <sparkle:version>1.1.24</sparkle:version>
+            <sparkle:shortVersionString>1.1.24</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description>Les versions antérieures à 1.0.7 doivent être réinstallées depuis la page de téléchargement. Leurs préférences et leur source de quotas doivent être conservées.</description>
+        </item>
+        <item>
             <title>1.1.23</title>
             <pubDate>Thu, 03 Dec 2026 20:24:04 -0500</pubDate>
             <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
@@ -16,15 +40,7 @@
 ]]></description>
             <enclosure url="https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.23/Quota-Display-1.1.23.zip" length="3754488" type="application/octet-stream" sparkle:edSignature="6Mphvn2ZwBHyHy5bXtwUqvRuDZKn2CWirm6kTxG11KgG5WW/PPFgqugVcsvfqHcx7sk8dZ7hoQHCMVf3pNiADQ=="/>
         </item>
-        <item>
-            <title>Installation manuelle du Companion 1.1.23</title>
-            <pubDate>Thu, 03 Dec 2026 20:24:04 -0500</pubDate>
-            <link>https://github.com/pducharme/codex-claude-quota-display/releases/latest</link>
-            <sparkle:version>1.1.23</sparkle:version>
-            <sparkle:shortVersionString>1.1.23</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description>Les versions antérieures à 1.0.7 doivent être réinstallées depuis la page de téléchargement. Leurs préférences et leur source de quotas doivent être conservées.</description>
-        </item>
+        
         <item>
             <title>1.1.22</title>
             <pubDate>Tue, 01 Dec 2026 00:50:36 -0500</pubDate>
@@ -85,7 +101,6 @@
 ]]></description>
             <enclosure url="https://github.com/pducharme/codex-claude-quota-display/releases/download/v1.1.16/Quota-Display-1.1.16.zip" length="3611943" type="application/octet-stream" sparkle:edSignature="L9TAWYgm6LK6UG6Gu193KPdiGodQeO8596OXqaQl4Lr5lgvnjPGw8fG/GfEVk0HiAa+9c1oJIQPx1QT9i/MMAg=="/>
         </item>
-
         <item>
             <title>1.1.15</title>
             <pubDate>Wed, 28 Oct 2026 09:54:17 -0400</pubDate>
