@@ -3,7 +3,7 @@
 Ce fichier s’adresse à un agent IA (Codex, Claude Code, Qwen Code ou autre) à qui
 une personne demande d’installer ou de mettre à jour le firmware de son
 mini-écran Quota Display. Suis les étapes dans l’ordre. Le reste du projet est
-décrit dans [README.md](README.md).
+décrit dans [README.md](README.md) et le [guide du mini-écran](docs/mini-ecran.md).
 
 ## À savoir avant de commencer
 
@@ -148,4 +148,4 @@ aussi ce que tu n’as pas pu vérifier.
   `…-app.bin` d’une étiquette plus ancienne, à `0x10000`.
 - **Modifier l’adresse ou la clé API sans reflasher** : maintenir le doigt deux
   secondes sur l’écran, puis suivre la section « Modifier l’adresse de l’API ou
-  sa clé » du README.
+  sa clé » du [guide du mini-écran](docs/mini-ecran.md).
