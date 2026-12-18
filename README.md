@@ -224,6 +224,10 @@ Matériel pris en charge : **LILYGO T-Display S3 Long**, écran 180×640 utilis�
 mode paysage. Le firmware prend en charge le contrôleur tactile CST3530 des
 révisions actuelles.
 
+Avec un agent IA (Codex, Claude Code, Qwen Code…) : ouvrez ce dépôt et
+demandez-lui de suivre [AGENTS.md](AGENTS.md) pour installer ou mettre à jour
+votre écran.
+
 ### Firmware précompilé
 
 Téléchargez `quota-display-power-2026.12.18-app.bin` et sa somme SHA-256 dans la
